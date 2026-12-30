@@ -121,6 +121,20 @@ done
 for app in org.tuna.Extensions.desktop org.tuna.CloudDrive.desktop org.tuna.CloudDrive.Open.desktop org.tunaos.AssistApp.desktop org.tunaos.Settings.desktop; do
   [ -f "share/applications/$app" ] && install -Dm0644 "share/applications/$app" "$BR_TUNA/usr/share/applications/$app"
 done
+# Tuna Settings' desktop entry lives in rune-adwaita, not the tuna-desktop
+# tree. Without it Runa has no Settings entry in the app grid and its
+# quick-settings Settings button falls back to (hidden) GNOME Settings.
+runa_settings_desktop="$RUNA/.deps/rune-adwaita/apps/tuna-settings/data/org.tunaos.Settings.desktop"
+if [ -f "$runa_settings_desktop" ]; then
+  install -Dm0644 "$runa_settings_desktop" "$BR_TUNA/usr/share/applications/org.tunaos.Settings.desktop"
+else
+  echo "ERROR: missing Tuna Settings desktop entry at $runa_settings_desktop" >&2
+  exit 1
+fi
+if [ -f share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg ]; then
+  install -Dm0644 share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg \
+    "$BR_TUNA/usr/share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg"
+fi
 for sp in org.tuna.Extensions.search-provider.ini org.tuna.CloudDrive.search-provider.ini; do
   [ -f "share/gnome-shell/search-providers/$sp" ] && install -Dm0644 "share/gnome-shell/search-providers/$sp" "$BR_TUNA/usr/share/gnome-shell/search-providers/$sp"
 done

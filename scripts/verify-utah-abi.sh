@@ -77,7 +77,8 @@ for bin in runa-tuna tuna-settings; do
 done
 
 echo "=== Checking isolated GSettings schemas & extension replacement defaults ==="
-export XDG_DATA_DIRS="$STAGE_DIR/usr/share/tuna-desktop:/usr/share"
+export GSETTINGS_SCHEMA_DIR="$STAGE_DIR/usr/share/tuna-desktop/glib-2.0/schemas${GSETTINGS_SCHEMA_DIR:+:$GSETTINGS_SCHEMA_DIR}"
+test -f "$STAGE_DIR/usr/share/applications/org.tunaos.Settings.desktop"
 SCHEMAS="$(gsettings list-schemas)"
 for req in org.tuna.shell org.gnome.desktop.interface; do
   grep -qx "$req" <<< "$SCHEMAS" || { echo "ERROR: Schema '$req' missing" >&2; exit 1; }

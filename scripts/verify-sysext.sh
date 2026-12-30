@@ -70,6 +70,7 @@ for required in \
   '^/usr/bin/tuna-shell-gtk$' \
   '^/usr/bin/runa-tuna$' \
   '^/usr/bin/tuna-settings$' \
+  '^/usr/share/applications/org\.tunaos\.Settings\.desktop$' \
   '^/usr/libexec/tuna-sysext-session$' \
   '^/usr/libexec/tuna-extensions/tuna-ext-command-menu$' \
   '^/usr/share/tuna/extensions/org\.tuna\.extensions\.Tailscale\.toml$' \

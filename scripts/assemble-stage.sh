@@ -201,9 +201,23 @@ if [ -f "$BUILDROOT/usr/share/gnome-control-center/keybindings/50-tuna-shell.xml
   install -Dm0644 "$BUILDROOT/usr/share/gnome-control-center/keybindings/50-tuna-shell.xml" \
     "$usr/share/gnome-control-center/keybindings/50-tuna-shell.xml"
 fi
-for app in org.tuna.Extensions.desktop org.tunaos.Settings.desktop org.tunaos.AssistApp.desktop org.tuna.CloudDrive.desktop; do
+for app in org.tuna.Extensions.desktop org.tunaos.Settings.desktop org.tunaos.AssistApp.desktop org.tuna.CloudDrive.desktop org.tuna.CloudDrive.Open.desktop; do
   if [ -f "$BUILDROOT/usr/share/applications/$app" ]; then
     install -Dm0644 "$BUILDROOT/usr/share/applications/$app" "$usr/share/applications/$app"
+  fi
+done
+if [ -f "$BUILDROOT/usr/share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg" ]; then
+  install -Dm0644 "$BUILDROOT/usr/share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg" \
+    "$usr/share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg"
+fi
+if [ -d "$BUILDROOT/usr/share/nautilus-python/extensions" ]; then
+  mkdir -p "$usr/share/nautilus-python/extensions"
+  cp -a "$BUILDROOT/usr/share/nautilus-python/extensions/." "$usr/share/nautilus-python/extensions/"
+fi
+for sp in org.tuna.Extensions.search-provider.ini org.tuna.CloudDrive.search-provider.ini; do
+  if [ -f "$BUILDROOT/usr/share/gnome-shell/search-providers/$sp" ]; then
+    install -Dm0644 "$BUILDROOT/usr/share/gnome-shell/search-providers/$sp" \
+      "$usr/share/gnome-shell/search-providers/$sp"
   fi
 done
 

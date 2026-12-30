@@ -1,7 +1,15 @@
 #!/bin/sh
 # Launch Tuna Desktop with its private GSettings schema directory and
-# session-scoped desktop entry overrides on XDG_DATA_DIRS so the sysext
-# never shadows Dakota's host schemas or GNOME desktop entries.
+# session-scoped desktop entry overrides, without exposing the private
+# /usr/share/tuna-desktop/icons/Adwaita cursor-only theme on the icon theme
+# search path (it would shadow the host's full Adwaita icon theme).
+prepend_schema_dir() {
+  case ":${GSETTINGS_SCHEMA_DIR:-}:" in
+    *:"$1":*) ;;
+    *) GSETTINGS_SCHEMA_DIR="$1${GSETTINGS_SCHEMA_DIR:+:$GSETTINGS_SCHEMA_DIR}" ;;
+  esac
+}
+
 prepend_data_dir() {
   case ":${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:" in
     *:"$1":*) ;;
@@ -9,7 +17,26 @@ prepend_data_dir() {
   esac
 }
 
-prepend_data_dir /usr/share/tuna-desktop
+add_path_dir() {
+  case ":$PATH:" in
+    *:"$1":*) ;;
+    *) if [ -d "$1" ]; then PATH="$PATH:$1"; fi ;;
+  esac
+}
+
+# GDM hands the session a minimal PATH; include per-user and Linuxbrew bin
+# directories so desktop entries (Exec=kitty) and shell choices (zsh) resolve.
+add_path_dir "${HOME:-/nonexistent}/.local/bin"
+add_path_dir "${HOME:-/nonexistent}/bin"
+add_path_dir /home/linuxbrew/.linuxbrew/bin
+add_path_dir /home/linuxbrew/.linuxbrew/sbin
+add_path_dir /var/lib/flatpak/exports/bin
+add_path_dir "${HOME:-/nonexistent}/.local/share/flatpak/exports/bin"
+export PATH
+
+prepend_schema_dir /usr/share/tuna-desktop/glib-2.0/schemas
+export GSETTINGS_SCHEMA_DIR
+
 prepend_data_dir /usr/share/tuna-desktop/session-overrides
 if [ "${TUNA_SHELL_BIN:-}" = "runa-tuna" ]; then
   prepend_data_dir /usr/share/tuna-desktop/runa-overrides

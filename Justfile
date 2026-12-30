@@ -44,6 +44,7 @@ test-repart:
       "$tmp/stage/usr/lib/environment.d" \
       "$tmp/stage/usr/lib/systemd/user/localsearch-3.service.d" \
       "$tmp/stage/usr/lib/extension-release.d" \
+      "$tmp/stage/usr/share/applications" \
       "$tmp/stage/usr/share/wayland-sessions" \
       "$tmp/stage/usr/share/tuna/extensions" \
       "$tmp/stage/usr/share/tuna-desktop/glib-2.0/schemas" \
@@ -58,6 +59,7 @@ test-repart:
     chmod 0755 "$tmp/stage/usr/libexec/tuna-extensions/tuna-ext-command-menu"
     touch "$tmp/stage/usr/share/tuna/extensions/org.tuna.extensions.Tailscale.toml"
     touch "$tmp/stage/usr/lib64/libseat.so.1"
+    touch "$tmp/stage/usr/share/applications/org.tunaos.Settings.desktop"
     touch "$tmp/stage/usr/share/wayland-sessions/tuna.desktop"
     touch "$tmp/stage/usr/share/wayland-sessions/tuna-gtk.desktop"
     touch "$tmp/stage/usr/lib/pam.d/tuna-lock"
