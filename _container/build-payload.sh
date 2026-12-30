@@ -51,6 +51,12 @@ cargo build --frozen --release
 
 echo "=== assembling %{buildroot} trees into $OUT ==="
 cd "$SRC"
+# Resolve the target dir cargo actually used (workspace root may differ
+# from $SRC via symlinks); fall back to $SRC/target.
+TARGET_DIR="$(cargo metadata --format-version 1 --no-deps 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])' || echo "$SRC/target")"
+REL_DIR="$TARGET_DIR/release"
+echo "cargo target dir: $TARGET_DIR (pwd=$PWD)"
+ls "$REL_DIR" 2>&1 | head -50 || true
 BR_TUNA="$OUT/tuna-desktop"
 BR_SEAT="$OUT/libseat"
 BR_LAYER="$OUT/gtk4-layer-shell"
@@ -77,13 +83,18 @@ mkdir -p "$BR_TUNA/usr/bin" "$BR_TUNA/usr/libexec/tuna-extensions" \
   "$BR_TUNA/usr/share/licenses/tuna-desktop" "$BR_TUNA/etc/pam.d"
 
 for bin in tuna-compositor tuna-session tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg tuna-x11-frames tuna-greeter tuna-extensions tuna-identityd tuna-mcp tuna-crash-agent tuna-portal-accounts tuna-clouddrive tuna-assisted tuna-assist-app tuna-read-aloud; do
-  [ -x "target/release/$bin" ] && install -Dm0755 "target/release/$bin" "$BR_TUNA/usr/bin/$bin"
+  if [ -x "$REL_DIR/$bin" ]; then
+    install -Dm0755 "$REL_DIR/$bin" "$BR_TUNA/usr/bin/$bin"
+  else
+    echo "ERROR: missing built binary $REL_DIR/$bin" >&2
+    exit 1
+  fi
 done
 # runa binaries built above land in runa/target/release
 install -Dm0755 "$RUNA/target/release/runa-tuna" "$BR_TUNA/usr/bin/runa-tuna"
 install -Dm0755 "$RUNA/target/release/tuna-settings" "$BR_TUNA/usr/bin/tuna-settings"
 
-for port in target/release/tuna-ext-*; do
+for port in "$REL_DIR"/tuna-ext-*; do
   if [ -x "$port" ] && [ -f "$port" ]; then
     install -Dm0755 "$port" "$BR_TUNA/usr/libexec/tuna-extensions/${port##*/}"
   fi
@@ -125,7 +136,9 @@ install -Dm0644 share/greeter/gnome-login.session.conf "$BR_TUNA/usr/share/tuna-
 install -Dm0644 share/initial-setup/gnome-initial-setup.conf "$BR_TUNA/usr/share/tuna-desktop/initial-setup/gnome-initial-setup.conf"
 install -Dm0644 share/gnome-control-center/keybindings/50-tuna-shell.xml "$BR_TUNA/usr/share/gnome-control-center/keybindings/50-tuna-shell.xml"
 install -Dm0644 share/ibus/component/tuna-dictation.xml "$BR_TUNA/usr/share/ibus/component/tuna-dictation.xml"
-[ -x target/release/tuna-dictation-engine ] && install -Dm0755 target/release/tuna-dictation-engine "$BR_TUNA/usr/libexec/tuna-dictation-engine"
+if [ -x "$REL_DIR/tuna-dictation-engine" ]; then
+  install -Dm0755 "$REL_DIR/tuna-dictation-engine" "$BR_TUNA/usr/libexec/tuna-dictation-engine"
+fi
 install -Dm0755 packaging/marlin/tuna-geoclue-agent-policy "$BR_TUNA/usr/libexec/tuna-geoclue-agent-policy"
 [ -d share/tuna-desktop/icons ] && cp -a share/tuna-desktop/icons/. "$BR_TUNA/usr/share/tuna-desktop/icons/"
 for pam in share/pam.d/tuna-lock share/pam.d/tuna-lock-fingerprint share/pam.d/tuna-lock-smartcard; do
