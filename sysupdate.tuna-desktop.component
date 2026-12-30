@@ -1,0 +1,4 @@
+[Component]
+Description=Tuna Desktop Wayland shell and compositor for Project Bluefin Utah
+Documentation=https://github.com/KiKaraage/utah-tuna
+Enabled=true
