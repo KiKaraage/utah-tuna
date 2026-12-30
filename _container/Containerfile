@@ -24,7 +24,7 @@ RUN dnf -y install \
       libsecret-devel libcanberra-devel \
       gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-good \
       pam-devel librsvg2-devel fontconfig-devel \
-      dbus-devel libsystemd-devel systemd-devel libudev-devel \
+      dbus-devel systemd-devel libudev-devel \
       wayland-devel wayland-protocols-devel \
       git python3 glib2 \
     && dnf clean all
