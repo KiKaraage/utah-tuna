@@ -25,7 +25,7 @@ env:
 
 jobs:
   track:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.force_release != true) || github.event_name == 'push'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -110,20 +110,20 @@ jobs:
 
       - name: Pack and sign DDI
         env:
-          VERITY_SIGNING_KEY: ${{ secrets.VERITY_SIGNING_KEY }}
-          VERITY_SIGNING_CERT: ${{ secrets.VERITY_SIGNING_CERT }}
+          VERITY_SIGNING_KEY_PEM: ${{ secrets.VERITY_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          stage="$(ls -d build/stage-* | head -1)"
-          mkdir -p keys
-          if [ -n "${VERITY_SIGNING_KEY:-}" ]; then
-            printf '%s' "$VERITY_SIGNING_KEY" > keys/tuna-sysext-verity.key
-            printf '%s' "$VERITY_SIGNING_CERT" > keys/tuna-sysext-verity.crt
-            STAGE_DIR="$stage" VERITY_SIGNING_KEY=keys/tuna-sysext-verity.key \
-              VERITY_SIGNING_CERT=keys/tuna-sysext-verity.crt ./scripts/pack-sysext.sh
-          else
-            STAGE_DIR="$stage" ./scripts/pack-sysext.sh
+          if [ -z "${VERITY_SIGNING_KEY_PEM:-}" ]; then
+            echo "ERROR: secrets.VERITY_SIGNING_KEY is not set" >&2
+            exit 1
           fi
+          stage="$(ls -d build/stage-* | head -1)"
+          tmp_key="$(mktemp)"
+          trap 'rm -f "$tmp_key"' EXIT
+          chmod 600 "$tmp_key"
+          printf '%s\n' "$VERITY_SIGNING_KEY_PEM" > "$tmp_key"
+          STAGE_DIR="$stage" VERITY_SIGNING_KEY="$tmp_key" \
+            VERITY_SIGNING_CERT="$PWD/keys/tuna-sysext-verity.crt" ./scripts/pack-sysext.sh
           ./scripts/verify-sysext.sh dist/*.raw keys/tuna-sysext-verity.crt
 
       - name: Prepare release assets
@@ -141,16 +141,22 @@ jobs:
           ls -la release-assets/
 
       - name: Sign SHA256SUMS (OpenPGP)
-        if: secrets.GPG_PRIVATE_KEY != ''
         env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --batch --yes --pinentry-mode loopback --detach-sign -a \
+          if [ -z "${GPG_SIGNING_KEY:-}" ]; then
+            echo "ERROR: secrets.GPG_SIGNING_KEY is not set" >&2
+            exit 1
+          fi
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          chmod 700 "$GNUPGHOME"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$GPG_SIGNING_KEY" | gpg --batch --import
+          gpg --batch --yes --pinentry-mode loopback --detach-sign \
             -o release-assets/SHA256SUMS.gpg release-assets/SHA256SUMS
-          gpg --export --armor "$(gpg --list-keys --with-colons | awk -F: '/^pub/{print $5; exit}')" \
-            > release-assets/tuna-sysext-gpg.pgp || true
+          gpgv --keyring keys/tuna-sysext-gpg.pgp release-assets/SHA256SUMS.gpg release-assets/SHA256SUMS
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
