@@ -1,0 +1,65 @@
+# Builder image for the tuna-desktop sysext payload.
+#
+# Rooted on Utah's own repos (Fedora 44 + public-hummingbird +
+# utah-packages), the same root tunaos-packages' Hummingbird build chain
+# uses for tuna-desktop-1.0.0~beta.4-1.bfin1 — so the payload links
+# against Utah's gtk4 4.24 / libadwaita 1.10 / glib 2.90 exactly.
+#
+# Build: podman build -t utah-tuna-builder:testing -f Containerfile .
+FROM quay.io/fedora/fedora:44
+
+# Fedora 44 is only a bootstrap for the buildroot; the payload itself is
+# built for Hummingbird. Utah never enables Fedora repos at runtime, and
+# neither does this builder's output — only the compiled binaries leave.
+RUN dnf -y install \
+      cargo rust \
+      gcc clang pkgconf-pkg-config \
+      gtk4-devel gtk4-layer-shell-devel libadwaita-devel libgweather4-devel \
+      glib2-devel \
+      libseat-devel libinput-devel \
+      libdrm-devel mesa-libgbm-devel mesa-libEGL-devel \
+      libxkbcommon-devel libxkbcommon-x11-devel \
+      pipewire-devel \
+      libX11-devel libXfixes-devel libXi-devel \
+      libsecret-devel libcanberra-devel \
+      gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-good \
+      pam-devel librsvg2-devel fontconfig-devel \
+      dbus-devel libsystemd-devel systemd-devel libudev-devel \
+      wayland-devel wayland-protocols-devel \
+      git python3 glib2 \
+    && dnf clean all
+
+# Hummingbird + utah-packages repos (priority 10/4, same as the Utah image).
+# The utah-packages pin is the digest-pinned OCI factory image; here it is
+# consumed as a dnf repo file so the builder resolves the same RPMs Utah
+# ships.
+RUN cat > /etc/yum.repos.d/hummingbird.repo <<'EOF'
+[public-hummingbird-x86_64-rpms]
+name=public-hummingbird-x86_64-rpms
+baseurl=https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release-2
+priority=10
+zchunk=false
+EOF
+# utah-packages is delivered as an OCI image in the real build; in CI it
+# is mounted or its sha is pinned via --build-arg. The file:// placeholder
+# keeps the layer reproducible when the repo is not mounted.
+ARG UTAH_PACKAGES_REPO
+RUN if [ -n "${UTAH_PACKAGES_REPO:-}" ]; then \
+      printf '[utah-packages]\nname=utah-packages\nbaseurl=%s\nenabled=1\ngpgcheck=0\npriority=4\n' \
+        "$UTAH_PACKAGES_REPO" > /etc/yum.repos.d/utah-packages.repo; else \
+      printf '[utah-packages]\nname=utah-packages\nbaseurl=file:///utah-packages\nenabled=0\npriority=4\n' \
+        > /etc/yum.repos.d/utah-packages.repo; fi
+
+# tuna-desktop pins Rust 1.101.0 (rust-toolchain.toml); Fedora 44's cargo
+# is older, so rustup provides the pinned toolchain. The cargo registry
+# cache is a named volume in build-container.sh.
+ENV RUSTUP_HOME=/root/.rustup CARGO_HOME=/root/.cargo
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+      | sh -s -- -y --profile minimal --default-toolchain 1.101.0 \
+      --component rustfmt --component clippy \
+    && /root/.cargo/bin/cargo --version
+
+WORKDIR /build

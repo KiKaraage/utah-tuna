@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Runs INSIDE the builder container (see _container/Containerfile).
+# Builds tuna-desktop + runa from the vendored sources in /vendor and
+# extracts the three %{buildroot} trees into /out for assemble-stage.sh.
+set -euo pipefail
+
+COMMIT="${TUNA_COMMIT:?}"
+RUNE_REV="${RUNE_REV:?}"
+ADW_REV="${ADW_REV:?}"
+SRC=/vendor/tuna-desktop
+RUNA=/vendor/runa
+OUT="${OUT:-/out}"
+CACHE="${CARGO_HOME:-/cache/cargo}"
+
+export PATH="/root/.cargo/bin:$PATH"
+export CARGO_HOME="$CACHE"
+export RUSTUP_HOME="${RUSTUP_HOME:-/root/.rustup}"
+export CFLAGS="${CFLAGS:-} -ffat-lto-objects"
+SEMVER="$(grep -m1 '^%global semver' "$SRC/packaging/copr/tuna-desktop.spec" 2>/dev/null | awk '{print $NF}' || echo 1.0.0-beta.4)"
+export TUNA_VERSION="v${SEMVER:-1.0.0-beta.4}"
+
+mkdir -p "$OUT" "$CARGO_HOME"
+cd "$SRC"
+
+echo "=== tuna-desktop @ $COMMIT ==="
+git -C "$SRC" rev-parse HEAD >/dev/null 2>&1 || true
+cargo fetch --locked
+cargo build --frozen --release \
+  -p tuna-compositor -p tuna-wallpaper-svg -p tuna-shell-host -p tuna-shell-gtk \
+  -p tuna-x11-frames -p tuna-greeter -p tuna-extension-ports -p tuna-identityd \
+  -p tuna-mcp -p tuna-dictation -p tuna-crash-agent -p tuna-portal-accounts \
+  -p tuna-clouddrive -p tuna-assisted -p tuna-assist-app -p tuna-read-aloud
+
+echo "=== runa @ $RUNE_REV (rune-adwaita $ADW_REV) ==="
+mkdir -p "$RUNA/.deps"
+[ -d "$RUNA/.deps/rune" ] || git clone -q https://github.com/anomalyco/rune "$RUNA/.deps/rune"
+[ -d "$RUNA/.deps/rune-adwaita" ] || git clone -q https://github.com/hanthor/rune-adwaita "$RUNA/.deps/rune-adwaita"
+git -C "$RUNA/.deps/rune" fetch -q --depth 1 origin "$RUNE_REV" 2>/dev/null || true
+git -C "$RUNA/.deps/rune" checkout -qf "$RUNE_REV"
+git -C "$RUNA/.deps/rune-adwaita" fetch -q --depth 1 origin "$ADW_REV" 2>/dev/null || true
+git -C "$RUNA/.deps/rune-adwaita" checkout -qf "$ADW_REV"
+grep -q "anomalyco/rune\", rev = \"$RUNE_REV\"" "$RUNA/.deps/rune-adwaita/Cargo.toml" \
+  || { echo "ERROR: rune-adwaita $ADW_REV pins a different Rune than $RUNE_REV" >&2; exit 1; }
+for patch in "$RUNA"/.deps/rune-adwaita/patches/rune-*.patch; do
+  [ -e "$patch" ] || continue
+  git -C "$RUNA/.deps/rune" apply "$patch"
+done
+cd "$RUNA"
+cargo fetch --locked
+cargo build --frozen --release
+
+echo "=== assembling %{buildroot} trees into $OUT ==="
+cd "$SRC"
+BR_TUNA="$OUT/tuna-desktop"
+BR_SEAT="$OUT/libseat"
+BR_LAYER="$OUT/gtk4-layer-shell"
+
+install_rpm_tree() {
+  local br="$1" bindir="$2" libdir="$3" datadir="$4" libexecdir="$5" sysconfdir="$6"
+  mkdir -p "$br$bindir" "$br$libdir" "$br$datadir" "$br$libexecdir" "$br$sysconfdir"
+}
+
+# --- tuna-desktop payload (mirrors packaging/copr/tuna-desktop.spec %install,
+#     minus the %{_sysconfdir}/pam.d files which assemble-stage.sh sources
+#     from share/pam.d directly; both are staged for parity) ---
+mkdir -p "$BR_TUNA/usr/bin" "$BR_TUNA/usr/libexec/tuna-extensions" \
+  "$BR_TUNA/usr/share/glib-2.0/schemas" "$BR_TUNA/usr/share/tuna/extensions/schemas" \
+  "$BR_TUNA/usr/share/tuna/extensions/icons" "$BR_TUNA/usr/share/tuna/extensions/screenshots" \
+  "$BR_TUNA/usr/share/wayland-sessions" "$BR_TUNA/usr/share/systemd/user" \
+  "$BR_TUNA/usr/share/dbus-1/services" "$BR_TUNA/usr/share/applications" \
+  "$BR_TUNA/usr/share/gnome-shell/search-providers" \
+  "$BR_TUNA/usr/share/xdg-desktop-portal/portals" "$BR_TUNA/usr/share/xdg-desktop-portal" \
+  "$BR_TUNA/usr/share/gnome-control-center/keybindings" \
+  "$BR_TUNA/usr/share/nautilus-python/extensions" "$BR_TUNA/usr/share/tuna-desktop/greeter" \
+  "$BR_TUNA/usr/share/tuna-desktop/initial-setup" "$BR_TUNA/usr/share/tuna-desktop/icons" \
+  "$BR_TUNA/usr/share/mime/packages" "$BR_TUNA/usr/share/ibus/component" \
+  "$BR_TUNA/usr/share/licenses/tuna-desktop" "$BR_TUNA/etc/pam.d"
+
+for bin in tuna-compositor tuna-session tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg tuna-x11-frames tuna-greeter tuna-extensions tuna-identityd tuna-mcp tuna-crash-agent tuna-portal-accounts tuna-clouddrive tuna-assisted tuna-assist-app tuna-read-aloud; do
+  [ -x "target/release/$bin" ] && install -Dm0755 "target/release/$bin" "$BR_TUNA/usr/bin/$bin"
+done
+# runa binaries built above land in runa/target/release
+install -Dm0755 "$RUNA/target/release/runa-tuna" "$BR_TUNA/usr/bin/runa-tuna"
+install -Dm0755 "$RUNA/target/release/tuna-settings" "$BR_TUNA/usr/bin/tuna-settings"
+
+for port in target/release/tuna-ext-*; do
+  [ -x "$port" ] && [ -f "$port" ] || continue
+  install -Dm0755 "$port" "$BR_TUNA/usr/libexec/tuna-extensions/${port##*/}"
+done
+for f in share/tuna/extensions/*.toml share/tuna/extensions/schemas/*.gschema.xml; do
+  [ -e "$f" ] || continue
+  install -Dm0644 "$f" "$BR_TUNA/usr/share/tuna/extensions/${f#share/tuna/extensions/}"
+done
+[ -d "$BR_TUNA/usr/share/tuna/extensions/schemas" ] && \
+  glib-compile-schemas --strict "$BR_TUNA/usr/share/tuna/extensions/schemas"
+for d in icons screenshots; do
+  [ -d "share/tuna/extensions/$d" ] && cp -a "share/tuna/extensions/$d/." "$BR_TUNA/usr/share/tuna/extensions/$d/"
+done
+
+install -Dm0644 share/wayland-sessions/tuna.desktop "$BR_TUNA/usr/share/wayland-sessions/tuna.desktop"
+install -Dm0644 share/systemd/user/tuna-session.target "$BR_TUNA/usr/lib/systemd/user/tuna-session.target"
+for u in tuna-greeter.service tuna-identityd.service tuna-assisted.service tuna-clouddrive.service tuna-crash-agent.service tuna-portal-accounts.service tuna-read-aloud.service tuna-initial-setup.service; do
+  [ -f "share/systemd/user/$u" ] && install -Dm0644 "share/systemd/user/$u" "$BR_TUNA/usr/lib/systemd/user/$u"
+done
+for svc in org.tunaos.Identity1.service org.tunaos.Assist1.service org.tuna.ReadAloud.service org.tuna.Extensions.service org.tunaos.portal.Accounts.service org.kde.StatusNotifierWatcher.service; do
+  [ -f "share/dbus-1/services/$svc" ] && install -Dm0644 "share/dbus-1/services/$svc" "$BR_TUNA/usr/share/dbus-1/services/$svc"
+done
+for app in org.tuna.Extensions.desktop org.tuna.CloudDrive.desktop org.tuna.CloudDrive.Open.desktop org.tunaos.AssistApp.desktop org.tunaos.Settings.desktop; do
+  [ -f "share/applications/$app" ] && install -Dm0644 "share/applications/$app" "$BR_TUNA/usr/share/applications/$app"
+done
+for sp in org.tuna.Extensions.search-provider.ini org.tuna.CloudDrive.search-provider.ini; do
+  [ -f "share/gnome-shell/search-providers/$sp" ] && install -Dm0644 "share/gnome-shell/search-providers/$sp" "$BR_TUNA/usr/share/gnome-shell/search-providers/$sp"
+done
+install -Dm0644 share/xdg-desktop-portal/portals/tuna.portal "$BR_TUNA/usr/share/xdg-desktop-portal/portals/tuna.portal"
+install -Dm0644 packaging/marlin/tuna-portals.conf "$BR_TUNA/usr/share/xdg-desktop-portal/tuna-portals.conf"
+install -Dm0644 share/mime/packages/org.tuna.CloudDrive.xml "$BR_TUNA/usr/share/mime/packages/org.tuna.CloudDrive.xml"
+for schema in share/glib-2.0/schemas/org.tuna.*.gschema.xml; do
+  [ -e "$schema" ] || continue
+  install -Dm0644 "$schema" "$BR_TUNA/usr/share/glib-2.0/schemas/$(basename "$schema")"
+done
+install -Dm0644 share/nautilus-python/extensions/tuna-tailscale.py "$BR_TUNA/usr/share/nautilus-python/extensions/tuna-tailscale.py"
+install -Dm0644 share/nautilus-python/extensions/tuna-clouddrive.py "$BR_TUNA/usr/share/nautilus-python/extensions/tuna-clouddrive.py"
+install -Dm0644 share/greeter/gnome-login.session.conf "$BR_TUNA/usr/share/tuna-desktop/greeter/gnome-login.session.conf"
+install -Dm0644 share/initial-setup/gnome-initial-setup.conf "$BR_TUNA/usr/share/tuna-desktop/initial-setup/gnome-initial-setup.conf"
+install -Dm0644 share/gnome-control-center/keybindings/50-tuna-shell.xml "$BR_TUNA/usr/share/gnome-control-center/keybindings/50-tuna-shell.xml"
+install -Dm0644 share/ibus/component/tuna-dictation.xml "$BR_TUNA/usr/share/ibus/component/tuna-dictation.xml"
+[ -x target/release/tuna-dictation-engine ] && install -Dm0755 target/release/tuna-dictation-engine "$BR_TUNA/usr/libexec/tuna-dictation-engine"
+install -Dm0755 packaging/marlin/tuna-geoclue-agent-policy "$BR_TUNA/usr/libexec/tuna-geoclue-agent-policy"
+[ -d share/tuna-desktop/icons ] && cp -a share/tuna-desktop/icons/. "$BR_TUNA/usr/share/tuna-desktop/icons/"
+for pam in share/pam.d/tuna-lock share/pam.d/tuna-lock-fingerprint share/pam.d/tuna-lock-smartcard; do
+  [ -f "$pam" ] && install -Dm0644 "$pam" "$BR_TUNA/usr/lib/pam.d/$(basename "$pam")"
+done
+
+# --- libseat ---
+mkdir -p "$BR_SEAT/usr/lib64" "$BR_SEAT/usr/lib/pkgconfig"
+cp -a /usr/lib64/libseat.so.1* "$BR_SEAT/usr/lib64/" 2>/dev/null || cp -a /usr/lib/libseat.so.1* "$BR_SEAT/usr/lib64/"
+cp -a /usr/lib64/pkgconfig/libseat.pc "$BR_SEAT/usr/lib/pkgconfig/" 2>/dev/null || true
+
+# --- gtk4-layer-shell (runtime lib only; the devel package is build-only) ---
+mkdir -p "$BR_LAYER/usr/lib64"
+cp -a /usr/lib64/libgtk4-layer-shell.so.0* "$BR_LAYER/usr/lib64/" 2>/dev/null || cp -a /usr/lib/libgtk4-layer-shell.so.0* "$BR_LAYER/usr/lib64/"
+
+echo "Payload trees ready under $OUT"
