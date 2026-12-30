@@ -17,6 +17,20 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILDROOT="${BUILDROOT:?BUILDROOT (rpmbuild buildroot dir) is required}"
+# build-container.sh emits three sibling trees under the rpmroot
+# (tuna-desktop/, libseat/, gtk4-layer-shell/); merge them into one
+# flat buildroot so the /usr/... lookups below work. A flat buildroot
+# (with usr/bin at its top) is also accepted unchanged.
+if [ ! -e "$BUILDROOT/usr/bin/tuna-compositor" ] && [ -e "$BUILDROOT/tuna-desktop/usr/bin/tuna-compositor" ]; then
+  MERGED_ROOT="$(mktemp -d)"
+  trap 'rm -rf "$MERGED_ROOT"' EXIT
+  for tree in tuna-desktop libseat gtk4-layer-shell; do
+    if [ -d "$BUILDROOT/$tree" ]; then
+      cp -a "$BUILDROOT/$tree/." "$MERGED_ROOT/"
+    fi
+  done
+  BUILDROOT="$MERGED_ROOT"
+fi
 RUNA_SRC="${RUNA_SRC:-$REPO_ROOT/vendor/runa}"
 ADW_SRC="${ADW_SRC:-$REPO_ROOT/vendor/rune-adwaita}"
 VERSION="${TUNA_SYSEXT_VERSION:-$(tr -d '[:space:]' < "$REPO_ROOT/VERSION")}"
