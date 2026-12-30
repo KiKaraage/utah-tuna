@@ -86,20 +86,23 @@ if [ -d "$BUILDROOT/usr/libexec/tuna-extensions" ]; then
 fi
 
 # --- Bundle libseat + gtk4-layer-shell (absent on stock Utah) ---
-bundled=0
-for candidate in "$BUILDROOT/usr/lib64" "$BUILDROOT/usr/lib"; do
-  if [ -d "$candidate" ]; then
-    for so in libseat.so.1* libgtk4-layer-shell.so.0*; do
+# Both are hard requirements (tuna-shell-gtk / tuna-greeter link
+# libgtk4-layer-shell.so.0); require each explicitly so a missing one
+# fails here instead of in the ABI check.
+for so in libseat.so.1* libgtk4-layer-shell.so.0*; do
+  found=0
+  for candidate in "$BUILDROOT/usr/lib64" "$BUILDROOT/usr/lib"; do
+    if [ -d "$candidate" ]; then
       # shellcheck disable=SC2086
       for f in $candidate/$so; do
         [ -e "$f" ] || continue
         cp -a "$f" "$lib/"
-        bundled=$((bundled + 1))
+        found=1
       done
-    done
-  fi
+    fi
+  done
+  [ "$found" -gt 0 ] || die "required runtime library $so not found in buildroot (build-container.sh output?)"
 done
-[ "$bundled" -gt 0 ] || die "no libseat/gtk4-layer-shell libs found under $BUILDROOT/usr/lib64 or usr/lib"
 
 # --- Wayland sessions (Runa default + GTK fallback; never touch gnome*) ---
 cat >"$usr/share/wayland-sessions/tuna.desktop" <<'EOF'

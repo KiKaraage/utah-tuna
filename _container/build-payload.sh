@@ -145,13 +145,24 @@ for pam in share/pam.d/tuna-lock share/pam.d/tuna-lock-fingerprint share/pam.d/t
   [ -f "$pam" ] && install -Dm0644 "$pam" "$BR_TUNA/usr/lib/pam.d/$(basename "$pam")"
 done
 
-# --- libseat ---
-mkdir -p "$BR_SEAT/usr/lib64" "$BR_SEAT/usr/lib/pkgconfig"
-cp -a /usr/lib64/libseat.so.1* "$BR_SEAT/usr/lib64/" 2>/dev/null || cp -a /usr/lib/libseat.so.1* "$BR_SEAT/usr/lib64/"
+# --- libseat + gtk4-layer-shell runtime libs (absent on stock Utah) ---
+# Copy from whichever libdir the distro uses and FAIL if nothing was
+# copied: a silent empty copy here surfaces much later as unresolved
+# DT_NEEDED entries in the ABI check.
+copy_runtime_lib() {
+  local pattern="$1" dest="$2" copied=""
+  mkdir -p "$dest"
+  for dir in /usr/lib64 /usr/lib; do
+    for f in "$dir"/$pattern; do
+      [ -e "$f" ] || continue
+      cp -a "$f" "$dest/"
+      copied=1
+    done
+  done
+  [ -n "$copied" ] || { echo "ERROR: no file matching $pattern in /usr/lib64 or /usr/lib" >&2; exit 1; }
+}
+copy_runtime_lib 'libseat.so.1*' "$BR_SEAT/usr/lib64"
 cp -a /usr/lib64/pkgconfig/libseat.pc "$BR_SEAT/usr/lib/pkgconfig/" 2>/dev/null || true
-
-# --- gtk4-layer-shell (runtime lib only; the devel package is build-only) ---
-mkdir -p "$BR_LAYER/usr/lib64"
-cp -a /usr/lib64/libgtk4-layer-shell.so.0* "$BR_LAYER/usr/lib64/" 2>/dev/null || cp -a /usr/lib/libgtk4-layer-shell.so.0* "$BR_LAYER/usr/lib64/"
+copy_runtime_lib 'libgtk4-layer-shell.so.0*' "$BR_LAYER/usr/lib64"
 
 echo "Payload trees ready under $OUT"
