@@ -31,6 +31,7 @@ jobs:
     outputs:
       should_release: ${{ steps.check.outputs.should_release }}
       version: ${{ steps.check.outputs.version }}
+      tuna_commit: ${{ steps.check.outputs.tuna_commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,17 +43,50 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          event="${{ github.event_name }}"
           pinned="$(tr -d '[:space:]' < TUNA_COMMIT)"
           latest="$(gh api repos/tuna-os/tuna-desktop/commits/main --jq .sha)"
           version="$(tr -d '[:space:]' < VERSION)"
-          echo "pinned=$pinned latest=$latest version=$version" >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ github.event_name }}" = "push" ] || [ "$pinned" != "$latest" ] || [ "${{ inputs.force_release }}" = "true" ]; then
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          tuna_commit="$pinned"
+          should_release=false
+
+          if [ "$event" = "push" ] || [ "$pinned" != "$latest" ] || [ "${{ inputs.force_release }}" = "true" ]; then
+            should_release=true
+          fi
+
+          # Scheduled builds track upstream main; manual dispatches and tag
+          # pushes build the committed pin so a known-good revision can be
+          # released even when upstream main is broken.
+          if [ "$event" = "schedule" ]; then
+            tuna_commit="$latest"
+          fi
+
+          if [ "$event" = "push" ]; then
+            version="${GITHUB_REF_NAME}"
+          fi
+
+          # Scheduled releases get a fresh CalVer tag: vYYYY.MM.DD.N.
+          if [ "$should_release" = "true" ] && [ "$event" = "schedule" ]; then
+            base="v$(date -u +%Y.%m.%d)"
+            max=-1
+            while IFS= read -r tag; do
+              [ -n "$tag" ] || continue
+              n="${tag##*.}"
+              case "$n" in ''|*[!0-9]*) continue ;; esac
+              if [ "$n" -gt "$max" ]; then max="$n"; fi
+            done < <(git ls-remote --tags origin "refs/tags/${base}.*" | awk '{print $2}' | sed 's|^refs/tags/||')
+            version="${base}.$((max + 1))"
+          fi
+
+          echo "pinned=$pinned latest=$latest tuna_commit=$tuna_commit version=$version event=$event" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "should_release=$should_release"
+            echo "version=$version"
+            echo "tuna_commit=$tuna_commit"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$should_release" != "true" ]; then
             echo "No upstream changes — skipping build." >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   build:
     needs: track
@@ -78,15 +112,15 @@ jobs:
             sudo apt-get install -y --no-install-recommends podman
           fi
 
-      - name: Fetch latest tuna-desktop pin (scheduled builds)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      - name: Apply tracked pin and release version
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TRACKED_COMMIT: ${{ needs.track.outputs.tuna_commit }}
+          TRACKED_VERSION: ${{ needs.track.outputs.version }}
         run: |
           set -euo pipefail
-          latest="$(gh api repos/tuna-os/tuna-desktop/commits/main --jq .sha)"
-          echo "$latest" > TUNA_COMMIT
-          echo "building tuna-desktop @ $latest"
+          printf '%s\n' "$TRACKED_COMMIT" > TUNA_COMMIT
+          printf '%s\n' "$TRACKED_VERSION" > VERSION
+          echo "building tuna-desktop @ $TRACKED_COMMIT as $TRACKED_VERSION"
 
       - name: Lint
         run: just lint || bash -n scripts/*.sh _container/*.sh
@@ -170,10 +204,25 @@ jobs:
 
       - name: Commit pin bump (scheduled builds only)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_VERSION: ${{ needs.track.outputs.version }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add TUNA_COMMIT VERSION
-          git commit -m "chore: track tuna-desktop $(tr -d '[:space:]' < TUNA_COMMIT)" || echo "nothing to commit"
-          git push origin "HEAD:${{ github.ref_name }}"
+          if git diff --cached --quiet; then
+            echo "Pin and version unchanged; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore: release $RELEASE_VERSION (tuna-desktop $(cut -c1-12 TUNA_COMMIT))"
+          for attempt in 1 2 3; do
+            if git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((attempt * 10))
+          done
+          echo "ERROR: failed to push pin bump after 3 attempts" >&2
+          exit 1
