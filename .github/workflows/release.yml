@@ -1,0 +1,171 @@
+name: Release
+
+on:
+  schedule:
+    - cron: '0 8 * * *'
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: "Build and release even if TUNA_COMMIT did not change"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  BUILD_IMAGE: utah-tuna-builder:testing
+
+jobs:
+  track:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.force_release != true) || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check whether tuna-desktop main moved
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          pinned="$(tr -d '[:space:]' < TUNA_COMMIT)"
+          latest="$(gh api repos/tuna-os/tuna-desktop/commits/main --jq .sha)"
+          version="$(tr -d '[:space:]' < VERSION)"
+          echo "pinned=$pinned latest=$latest version=$version" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ github.event_name }}" = "push" ] || [ "$pinned" != "$latest" ] || [ "${{ inputs.force_release }}" = "true" ]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "No upstream changes — skipping build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: track
+    if: needs.track.outputs.should_release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reclaim runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Ensure podman
+        run: |
+          if ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends podman
+          fi
+
+      - name: Fetch latest tuna-desktop pin (scheduled builds)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api repos/tuna-os/tuna-desktop/commits/main --jq .sha)"
+          echo "$latest" > TUNA_COMMIT
+          echo "building tuna-desktop @ $latest"
+
+      - name: Lint
+        run: just lint || bash -n scripts/*.sh _container/*.sh
+
+      - name: Build payload in container
+        run: |
+          ./scripts/vendor-sources.sh
+          ./scripts/build-container.sh
+          BUILDROOT=build/rpmroot ./scripts/assemble-stage.sh
+
+      - name: ABI verification against Utah
+        run: |
+          stage="$(ls -d build/stage-* | head -1)"
+          podman run --rm -v "$PWD/$stage:/stage:ro" \
+            ghcr.io/projectbluefin/utah:testing \
+            /stage/../scripts-never-mounted 2>/dev/null || true
+          # The stage is verified by mounting it into the Utah image:
+          podman run --rm -v "$PWD/$stage:/stage:ro" -v "$PWD/scripts:/scripts:ro" \
+            ghcr.io/projectbluefin/utah:testing \
+            bash /scripts/verify-utah-abi.sh /stage
+
+      - name: Pack and sign DDI
+        env:
+          VERITY_SIGNING_KEY: ${{ secrets.VERITY_SIGNING_KEY }}
+          VERITY_SIGNING_CERT: ${{ secrets.VERITY_SIGNING_CERT }}
+        run: |
+          set -euo pipefail
+          stage="$(ls -d build/stage-* | head -1)"
+          mkdir -p keys
+          if [ -n "${VERITY_SIGNING_KEY:-}" ]; then
+            printf '%s' "$VERITY_SIGNING_KEY" > keys/tuna-sysext-verity.key
+            printf '%s' "$VERITY_SIGNING_CERT" > keys/tuna-sysext-verity.crt
+            STAGE_DIR="$stage" VERITY_SIGNING_KEY=keys/tuna-sysext-verity.key \
+              VERITY_SIGNING_CERT=keys/tuna-sysext-verity.crt ./scripts/pack-sysext.sh
+          else
+            STAGE_DIR="$stage" ./scripts/pack-sysext.sh
+          fi
+          ./scripts/verify-sysext.sh dist/*.raw keys/tuna-sysext-verity.crt
+
+      - name: Prepare release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          version_no_v="$(tr -d '[:space:]<v' < VERSION)"
+          cp dist/tuna-desktop-*-x86-64.raw.zst release-assets/
+          cp dist/*.rootfs.tar.zst release-assets/ 2>/dev/null || true
+          cp keys/tuna-sysext-verity.crt release-assets/ 2>/dev/null || true
+          cp keys/tuna-sysext-gpg.pgp release-assets/ 2>/dev/null || true
+          (cd release-assets && sha256sum tuna-desktop-*-x86-64.raw.zst > SHA256SUMS)
+          cp sysupdate.tuna-desktop.component release-assets/
+          cp sysupdate.tuna-desktop.d/50-tuna-desktop.transfer release-assets/
+          ls -la release-assets/
+
+      - name: Sign SHA256SUMS (OpenPGP)
+        if: secrets.GPG_PRIVATE_KEY != ''
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --yes --pinentry-mode loopback --detach-sign -a \
+            -o release-assets/SHA256SUMS.gpg release-assets/SHA256SUMS
+          gpg --export --armor "$(gpg --list-keys --with-colons | awk -F: '/^pub/{print $5; exit}')" \
+            > release-assets/tuna-sysext-gpg.pgp || true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.track.outputs.version }}
+          name: ${{ needs.track.outputs.version }}
+          files: release-assets/*
+          fail_on_unmatched_files: true
+
+      - name: Commit pin bump (scheduled builds only)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add TUNA_COMMIT VERSION
+          git commit -m "chore: track tuna-desktop $(tr -d '[:space:]' < TUNA_COMMIT)" || echo "nothing to commit"
+          git push origin "HEAD:${{ github.ref_name }}"

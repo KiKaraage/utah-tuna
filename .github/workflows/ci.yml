@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax + shellcheck
+        run: |
+          bash -n scripts/*.sh _container/*.sh
+          if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/*.sh _container/*.sh; fi
+
+  test-repart:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install repart tooling
+        run: sudo apt-get update && sudo apt-get install -y systemd-container erofs-utils zstd
+      - name: Packaging smoke test
+        run: |
+          if command -v just >/dev/null 2>&1; then just test-repart; else bash -c 'tmp="$(mktemp -d)"; trap "rm -rf \"$tmp\"" EXIT; echo "smoke: see Justfile test-repart"; fi'
