@@ -1,0 +1,8 @@
+vendor/
+build/
+dist/
+release-assets/
+keys/tuna-sysext-verity.key
+*.raw
+*.raw.zst
+*.rootfs.tar.zst
