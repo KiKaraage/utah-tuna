@@ -42,7 +42,9 @@ command -v "$ENGINE" >/dev/null 2>&1 || die "container engine '$ENGINE' not foun
 pin() { sed -n "s|^$1 = .*rev = \"\([0-9a-f]\{40\}\)\".*|\1|p" "$RUNA_DIR/Cargo.toml"; }
 RUNE_REV="${RUNE_REV:-$(pin rune)}"
 ADW_REV="${ADW_REV:-$(pin adw)}"
-[ -n "$RUNE_REV" ] && [ -n "$ADW_REV" ] || die "cannot parse rune/adw revs from runa/Cargo.toml"
+if [ -z "$RUNE_REV" ] || [ -z "$ADW_REV" ]; then
+  die "cannot parse rune/adw revs from runa/Cargo.toml"
+fi
 
 bash "$REPO_ROOT/scripts/vendor-sources.sh" >/dev/null
 

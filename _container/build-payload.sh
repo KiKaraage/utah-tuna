@@ -84,8 +84,9 @@ install -Dm0755 "$RUNA/target/release/runa-tuna" "$BR_TUNA/usr/bin/runa-tuna"
 install -Dm0755 "$RUNA/target/release/tuna-settings" "$BR_TUNA/usr/bin/tuna-settings"
 
 for port in target/release/tuna-ext-*; do
-  [ -x "$port" ] && [ -f "$port" ] || continue
-  install -Dm0755 "$port" "$BR_TUNA/usr/libexec/tuna-extensions/${port##*/}"
+  if [ -x "$port" ] && [ -f "$port" ]; then
+    install -Dm0755 "$port" "$BR_TUNA/usr/libexec/tuna-extensions/${port##*/}"
+  fi
 done
 for f in share/tuna/extensions/*.toml share/tuna/extensions/schemas/*.gschema.xml; do
   [ -e "$f" ] || continue
