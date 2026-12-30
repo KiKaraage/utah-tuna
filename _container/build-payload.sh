@@ -56,7 +56,7 @@ cd "$SRC"
 TARGET_DIR="$(cargo metadata --format-version 1 --no-deps 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])' || echo "$SRC/target")"
 REL_DIR="$TARGET_DIR/release"
 echo "cargo target dir: $TARGET_DIR (pwd=$PWD)"
-ls "$REL_DIR" 2>&1 | head -50 || true
+find "$REL_DIR" -maxdepth 1 -type f -perm /u+x -printf '%f\n' 2>/dev/null | sort | head -50 || true
 BR_TUNA="$OUT/tuna-desktop"
 BR_SEAT="$OUT/libseat"
 BR_LAYER="$OUT/gtk4-layer-shell"
