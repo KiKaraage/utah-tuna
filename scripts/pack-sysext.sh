@@ -33,7 +33,7 @@ mkdir -p "$OUT_DIR"
 rm -f "$OUT_RAW" "${OUT_RAW}.zst" "$OUT_ROOTFS"
 
 export SOURCE_DATE_EPOCH=0
-export SYSTEMD_REPART_MKFS_OPTIONS_EROFS='--all-root -zzstd,level=7 -C65536'
+export SYSTEMD_REPART_MKFS_OPTIONS_EROFS="--all-root --file-contexts=$REPO_ROOT/files/tuna-sysext.fc -zzstd,level=7 -C65536"
 
 SEED_UUID="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_DNS, f"utah-{sys.argv[1]}-{sys.argv[2]}-{sys.argv[3]}"))' "$IMAGE_NAME" "$VERSION_NO_V" "$SYSEXT_ARCH")"
 

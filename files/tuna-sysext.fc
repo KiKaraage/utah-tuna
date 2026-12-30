@@ -1,0 +1,18 @@
+# SELinux file contexts for the tuna-desktop sysext EROFS image.
+#
+# The image is built on hosts without SELinux (e.g. Ubuntu CI), so the staged
+# tree has no security.selinux xattrs. Without labels, the merged sysext
+# overlay turns shared directories such as /usr/lib64 into unlabeled_t and
+# confined processes (unix_chkpwd, polkit helpers, passwd, systemd services)
+# are denied access. mkfs.erofs --file-contexts applies these labels when the
+# image is created.
+#
+# libselinux file_contexts semantics: the LAST matching entry wins, so keep
+# generic rules first and more specific rules afterwards.
+/.*                                      system_u:object_r:usr_t:s0
+/usr                                     system_u:object_r:usr_t:s0
+/usr/bin(/.*)?                           system_u:object_r:bin_t:s0
+/usr/libexec(/.*)?                       system_u:object_r:bin_t:s0
+/usr/lib64(/.*)?                         system_u:object_r:lib_t:s0
+/usr/lib(/.*)?                           system_u:object_r:lib_t:s0
+/usr/lib/systemd/user(/.*)?              system_u:object_r:systemd_unit_file_t:s0

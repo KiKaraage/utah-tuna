@@ -40,6 +40,17 @@ fsck.erofs --extract="$TMP_DIR/root" "$TMP_DIR/root.erofs" >/dev/null
 
 LIST_OUT="$(cd "$TMP_DIR/root" && find . -mindepth 1 | sed 's|^\.||')"
 
+# The EROFS image must carry SELinux labels for the paths it overlays
+# (/usr/bin, /usr/lib64, /usr/lib, /usr/libexec, /usr/lib/systemd/user).
+# Without them, merging the sysext into /usr produces unlabeled_t merged
+# directories and breaks confined processes (sudo/PAM, polkit, passwd).
+for ctx in bin_t lib_t usr_t systemd_unit_file_t; do
+  if ! grep -aqF "object_r:${ctx}:s0" "$TMP_DIR/root.erofs"; then
+    echo "ERROR: EROFS image is missing SELinux label type '${ctx}'" >&2
+    exit 1
+  fi
+done
+
 for forbidden in \
   '^/usr/sbin(/|$)' \
   '^/etc(/|$)' \
