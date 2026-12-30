@@ -94,7 +94,10 @@ fi
 for so in 'libseat.so.1*' 'libgtk4-layer-shell.so.0*'; do
   found=0
   while IFS= read -r -d '' f; do
-    cp -a "$f" "$lib/"
+    # -L dereferences soname symlinks (libgtk4-layer-shell.so.0 ->
+    # .so.1.3.0, which the pattern above does not match) so the stage
+    # gets real files the loader can resolve.
+    cp -aL "$f" "$lib/"
     found=1
   done < <(find "$BUILDROOT/usr/lib64" "$BUILDROOT/usr/lib" -maxdepth 1 -name "$so" -print0 2>/dev/null)
   if [ "$found" -eq 0 ]; then

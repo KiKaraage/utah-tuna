@@ -154,8 +154,11 @@ copy_runtime_lib() {
   mkdir -p "$dest"
   for dir in /usr/lib64 /usr/lib; do
     for f in "$dir"/$pattern; do
-      [ -e "$f" ] || continue
-      cp -a "$f" "$dest/"
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      # -L dereferences: the soname (e.g. libgtk4-layer-shell.so.0) is a
+      # symlink to libgtk4-layer-shell.so.1.3.0, which the glob does NOT
+      # match; copying the symlink alone would leave it dangling.
+      cp -aL "$f" "$dest/"
       copied=1
     done
   done
