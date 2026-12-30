@@ -27,7 +27,8 @@ git -C "$SRC" rev-parse HEAD >/dev/null 2>&1 || true
 cargo fetch --locked
 cargo build --frozen --release \
   -p tuna-compositor -p tuna-wallpaper-svg -p tuna-shell-host -p tuna-shell-gtk \
-  -p tuna-x11-frames -p tuna-greeter -p tuna-extension-ports -p tuna-identityd \
+  -p tuna-x11-frames -p tuna-greeter -p tuna-extension-ports -p tuna-extensions-app \
+  -p tuna-identityd \
   -p tuna-mcp -p tuna-dictation -p tuna-crash-agent -p tuna-portal-accounts \
   -p tuna-clouddrive -p tuna-assisted -p tuna-assist-app -p tuna-read-aloud
 
