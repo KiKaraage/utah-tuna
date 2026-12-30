@@ -1,0 +1,22 @@
+#!/bin/sh
+# Print the component revisions baked into this utah-tuna sysext.
+set -eu
+
+INFO="${TUNA_BUILD_INFO:-/usr/share/tuna-desktop/BUILD-INFO}"
+if [ ! -r "$INFO" ]; then
+  echo "tuna-version: cannot read $INFO" >&2
+  exit 1
+fi
+
+cat "$INFO"
+
+if [ "${1:-}" = "--binaries" ]; then
+  echo
+  echo "Binary version stamps:"
+  for bin in tuna-compositor tuna-session runa-tuna tuna-settings tuna-shell-gtk tuna-greeter tuna-identityd; do
+    if command -v "$bin" >/dev/null 2>&1; then
+      printf '  %-20s ' "$bin"
+      timeout 5 "$bin" --version 2>/dev/null | head -1 || echo "(no --version)"
+    fi
+  done
+fi

@@ -76,6 +76,7 @@ done
 
 # --- Libexec helpers and session wrapper ---
 install -Dm0755 "$REPO_ROOT/files/tuna-sysext-session" "$usr/libexec/tuna-sysext-session"
+install -Dm0755 "$REPO_ROOT/files/tuna-version" "$usr/bin/tuna-version"
 for helper in tuna-geoclue-agent-policy tuna-dictation-engine; do
   if [ -e "$BUILDROOT/usr/libexec/$helper" ]; then
     install -Dm0755 "$BUILDROOT/usr/libexec/$helper" "$usr/libexec/$helper"
@@ -277,6 +278,33 @@ if [ -f "$ADW_SRC/NOTICE.md" ]; then
   mkdir -p "$usr/share/licenses/runa-tuna"
   install -Dm0644 "$ADW_SRC/NOTICE.md" "$usr/share/licenses/runa-tuna/NOTICE.tuna-settings.md"
 fi
+
+# --- Build/component version metadata ---
+# The sysext CalVer (VERSION) is the utah-tuna release; these fields record
+# the upstream component revisions it was built from, so `tuna-version`
+# answers "which tuna-desktop/runa/settings is this?" without inspecting CI.
+TUNA_COMMIT="$(tr -d '[:space:]' < "$REPO_ROOT/TUNA_COMMIT")"
+rune_rev="$(sed -n 's|^rune = .*rev = "\([0-9a-f]\{40\}\)".*|\1|p' "$RUNA_SRC/Cargo.toml" 2>/dev/null | head -1)"
+adw_rev="$(sed -n 's|^adw = .*rev = "\([0-9a-f]\{40\}\)".*|\1|p' "$RUNA_SRC/Cargo.toml" 2>/dev/null | head -1)"
+settings_rev="$(sed -n 's|^tuna-settings = .*rev = "\([0-9a-f]\{40\}\)".*|\1|p' "$RUNA_SRC/Cargo.toml" 2>/dev/null | head -1)"
+upstream_semver="unknown"
+semver_spec="$REPO_ROOT/vendor/tuna-desktop/packaging/copr/tuna-desktop.spec"
+if [ -f "$semver_spec" ]; then
+  semver_line="$(grep -m1 '^%global semver' "$semver_spec" || true)"
+  case "$semver_line" in
+    *'!'*) upstream_semver="$(printf '%s' "$semver_line" | sed -E 's/.*:([^}:]+)\}.*/\1/')" ;;
+    *) upstream_semver="$(printf '%s' "$semver_line" | awk '{print $NF}')" ;;
+  esac
+fi
+cat >"$usr/share/tuna-desktop/BUILD-INFO" <<EOF
+SYSEXT_ID=tuna-desktop
+SYSEXT_VERSION=$VERSION_NO_V
+TUNA_DESKTOP_COMMIT=$TUNA_COMMIT
+TUNA_DESKTOP_SEMVER=$upstream_semver
+RUNE_REV=$rune_rev
+RUNE_ADWAITA_REV=$adw_rev
+TUNA_SETTINGS_REV=$settings_rev
+EOF
 
 # --- extension-release metadata ---
 # ID=_any with no IMAGE_ID/IMAGE_VERSION pin is deliberate (see header):

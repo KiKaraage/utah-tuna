@@ -51,6 +51,8 @@ sudo systemd-sysext --image-policy=root=signed refresh
 
 Then log out to GDM, gear icon → **Tuna Desktop** or **Tuna Desktop (GTK fallback)**. To switch back, select **GNOME**.
 
+Run `tuna-version` to print the sysext release and the pinned `tuna-desktop`, `rune`, and `rune-adwaita`/`tuna-settings` commits baked into the image; `tuna-version --binaries` also runs each binary's stamped `--version`.
+
 Enable automatic updates (15 min after boot, every 2–6 hours, Saturdays):
 
 ```bash

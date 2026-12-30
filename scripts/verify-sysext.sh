@@ -70,7 +70,9 @@ for required in \
   '^/usr/bin/tuna-shell-gtk$' \
   '^/usr/bin/runa-tuna$' \
   '^/usr/bin/tuna-settings$' \
+  '^/usr/bin/tuna-version$' \
   '^/usr/share/applications/org\.tunaos\.Settings\.desktop$' \
+  '^/usr/share/tuna-desktop/BUILD-INFO$' \
   '^/usr/libexec/tuna-sysext-session$' \
   '^/usr/libexec/tuna-extensions/tuna-ext-command-menu$' \
   '^/usr/share/tuna/extensions/org\.tuna\.extensions\.Tailscale\.toml$' \
@@ -91,6 +93,12 @@ do
     exit 1
   fi
 done
+
+BUILD_INFO="$TMP_DIR/root/usr/share/tuna-desktop/BUILD-INFO"
+grep -qE '^SYSEXT_VERSION=.+' "$BUILD_INFO" || { echo "ERROR: BUILD-INFO missing SYSEXT_VERSION" >&2; exit 1; }
+grep -qE '^TUNA_DESKTOP_COMMIT=[0-9a-f]{40}$' "$BUILD_INFO" || { echo "ERROR: BUILD-INFO missing full TUNA_DESKTOP_COMMIT" >&2; exit 1; }
+grep -qE '^RUNE_REV=[0-9a-f]{40}$' "$BUILD_INFO" || { echo "ERROR: BUILD-INFO missing full RUNE_REV" >&2; exit 1; }
+grep -qE '^RUNE_ADWAITA_REV=[0-9a-f]{40}$' "$BUILD_INFO" || { echo "ERROR: BUILD-INFO missing full RUNE_ADWAITA_REV" >&2; exit 1; }
 
 EXT_REL="$TMP_DIR/root/usr/lib/extension-release.d/extension-release.tuna-desktop"
 # ID=_any, no IMAGE_ID pin: see assemble-stage.sh header. IMAGE_VERSION

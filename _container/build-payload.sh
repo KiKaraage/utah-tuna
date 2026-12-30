@@ -16,7 +16,19 @@ export PATH="/root/.cargo/bin:$PATH"
 export CARGO_HOME="$CACHE"
 export RUSTUP_HOME="${RUSTUP_HOME:-/root/.rustup}"
 export CFLAGS="${CFLAGS:-} -ffat-lto-objects"
-SEMVER="$(grep -m1 '^%global semver' "$SRC/packaging/copr/tuna-desktop.spec" 2>/dev/null | awk '{print $NF}' || echo 1.0.0-beta.4)"
+SEMVER_LINE="$(grep -m1 '^%global semver' "$SRC/packaging/copr/tuna-desktop.spec" 2>/dev/null || true)"
+SEMVER=""
+case "$SEMVER_LINE" in
+  *'!'*)
+    # The spec keeps an RPM macro conditional:
+    #   %global semver %{?tuna_semver}%{!?tuna_semver:1.0.0-beta.3}
+    # Resolve the fallback literal instead of passing the macro through.
+    SEMVER="$(printf '%s' "$SEMVER_LINE" | sed -E 's/.*:([^}:]+)\}.*/\1/')"
+    ;;
+  *)
+    SEMVER="$(printf '%s' "$SEMVER_LINE" | awk '{print $NF}')"
+    ;;
+esac
 export TUNA_VERSION="v${SEMVER:-1.0.0-beta.4}"
 
 mkdir -p "$OUT" "$CARGO_HOME"

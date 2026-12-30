@@ -55,6 +55,16 @@ test-repart:
     done
     cp files/tuna-sysext-session "$tmp/stage/usr/libexec/tuna-sysext-session"
     chmod 0755 "$tmp/stage/usr/libexec/tuna-sysext-session"
+    install -m0755 files/tuna-version "$tmp/stage/usr/bin/tuna-version"
+    printf '%s\n' \
+      'SYSEXT_ID=tuna-desktop' \
+      'SYSEXT_VERSION=0.0.0' \
+      'TUNA_DESKTOP_COMMIT=0000000000000000000000000000000000000000' \
+      'TUNA_DESKTOP_SEMVER=0.0.0-test' \
+      'RUNE_REV=0000000000000000000000000000000000000000' \
+      'RUNE_ADWAITA_REV=0000000000000000000000000000000000000000' \
+      'TUNA_SETTINGS_REV=0000000000000000000000000000000000000000' \
+      > "$tmp/stage/usr/share/tuna-desktop/BUILD-INFO"
     printf '#!/bin/sh\n' > "$tmp/stage/usr/libexec/tuna-extensions/tuna-ext-command-menu"
     chmod 0755 "$tmp/stage/usr/libexec/tuna-extensions/tuna-ext-command-menu"
     touch "$tmp/stage/usr/share/tuna/extensions/org.tuna.extensions.Tailscale.toml"
