@@ -33,16 +33,16 @@ RUN dnf -y install \
 # The utah-packages pin is the digest-pinned OCI factory image; here it is
 # consumed as a dnf repo file so the builder resolves the same RPMs Utah
 # ships.
-RUN cat > /etc/yum.repos.d/hummingbird.repo <<'EOF'
-[public-hummingbird-x86_64-rpms]
-name=public-hummingbird-x86_64-rpms
-baseurl=https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/
-enabled=1
-gpgcheck=1
-gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release-2
-priority=10
-zchunk=false
-EOF
+RUN printf '%s\n' \
+      '[public-hummingbird-x86_64-rpms]' \
+      'name=public-hummingbird-x86_64-rpms' \
+      'baseurl=https://packages.redhat.com/api/pulp-content/public-hummingbird/x86_64/' \
+      'enabled=1' \
+      'gpgcheck=1' \
+      'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release-2' \
+      'priority=10' \
+      'zchunk=false' \
+      > /etc/yum.repos.d/hummingbird.repo
 # utah-packages is delivered as an OCI image in the real build; in CI it
 # is mounted or its sha is pinned via --build-arg. The file:// placeholder
 # keeps the layer reproducible when the repo is not mounted.
