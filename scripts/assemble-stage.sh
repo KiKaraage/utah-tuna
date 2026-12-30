@@ -88,20 +88,20 @@ fi
 # --- Bundle libseat + gtk4-layer-shell (absent on stock Utah) ---
 # Both are hard requirements (tuna-shell-gtk / tuna-greeter link
 # libgtk4-layer-shell.so.0); require each explicitly so a missing one
-# fails here instead of in the ABI check.
-for so in libseat.so.1* libgtk4-layer-shell.so.0*; do
+# fails here instead of in the ABI check. Use find (matches dangling
+# symlinks too, unlike a [ -e ] glob test) and copy with cp -a so
+# symlink+target pairs stay intact.
+for so in 'libseat.so.1*' 'libgtk4-layer-shell.so.0*'; do
   found=0
-  for candidate in "$BUILDROOT/usr/lib64" "$BUILDROOT/usr/lib"; do
-    if [ -d "$candidate" ]; then
-      # shellcheck disable=SC2086
-      for f in $candidate/$so; do
-        [ -e "$f" ] || continue
-        cp -a "$f" "$lib/"
-        found=1
-      done
-    fi
-  done
-  [ "$found" -gt 0 ] || die "required runtime library $so not found in buildroot (build-container.sh output?)"
+  while IFS= read -r -d '' f; do
+    cp -a "$f" "$lib/"
+    found=1
+  done < <(find "$BUILDROOT/usr/lib64" "$BUILDROOT/usr/lib" -maxdepth 1 -name "$so" -print0 2>/dev/null)
+  if [ "$found" -eq 0 ]; then
+    echo "ERROR: required runtime library $so not found in buildroot; buildroot contents:" >&2
+    find "$BUILDROOT" -maxdepth 4 \( -name '*.so*' -o -name 'usr' \) -print 2>/dev/null | head -40 >&2
+    die "required runtime library $so not found in buildroot (build-container.sh output?)"
+  fi
 done
 
 # --- Wayland sessions (Runa default + GTK fallback; never touch gnome*) ---
