@@ -59,14 +59,15 @@ mkdir -p "$OUT_RPMROOT"
 "$ENGINE" volume create "$CACHE_VOL" >/dev/null 2>&1 || true
 
 "$ENGINE" run --rm \
-  -v "$REPO_ROOT/vendor:/vendor:ro" \
+  -v "$REPO_ROOT/vendor:/vendor" \
+  -v "$REPO_ROOT/_container:/container:ro" \
   -v "$OUT_RPMROOT:/out" \
   -v "$CACHE_VOL:/cache" \
   -e TUNA_COMMIT="$COMMIT" \
   -e RUNE_REV="$RUNE_REV" \
   -e ADW_REV="$ADW_REV" \
   "$BUILD_IMAGE" \
-  bash /vendor/build-payload.sh
+  bash /container/build-payload.sh
 
 echo "Payload buildroot trees at $OUT_RPMROOT (tuna-desktop, libseat, gtk4-layer-shell)"
 echo "Next: BUILDROOT=$OUT_RPMROOT ./scripts/assemble-stage.sh"
