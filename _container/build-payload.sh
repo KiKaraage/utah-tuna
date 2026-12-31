@@ -48,15 +48,28 @@ echo "=== runa @ $RUNE_REV (rune-adwaita $ADW_REV) ==="
 mkdir -p "$RUNA/.deps"
 [ -d "$RUNA/.deps/rune" ] || git clone -q https://github.com/anomalyco/rune "$RUNA/.deps/rune"
 [ -d "$RUNA/.deps/rune-adwaita" ] || git clone -q https://github.com/hanthor/rune-adwaita "$RUNA/.deps/rune-adwaita"
+# Mirror runa/setup: rune-adwaita's patches first (including the optional
+# wayland-surface-facts patch), then Tuna's patches/rune-*.patch, and
+# Tuna's patches/adwaita-*.patch onto rune-adwaita.
 git -C "$RUNA/.deps/rune" fetch -q --depth 1 origin "$RUNE_REV" 2>/dev/null || true
 git -C "$RUNA/.deps/rune" checkout -qf "$RUNE_REV"
+git -C "$RUNA/.deps/rune" reset -q --hard "$RUNE_REV"
+git -C "$RUNA/.deps/rune" clean -qfd
 git -C "$RUNA/.deps/rune-adwaita" fetch -q --depth 1 origin "$ADW_REV" 2>/dev/null || true
 git -C "$RUNA/.deps/rune-adwaita" checkout -qf "$ADW_REV"
+git -C "$RUNA/.deps/rune-adwaita" reset -q --hard "$ADW_REV"
+git -C "$RUNA/.deps/rune-adwaita" clean -qfd
 grep -q "anomalyco/rune\", rev = \"$RUNE_REV\"" "$RUNA/.deps/rune-adwaita/Cargo.toml" \
   || { echo "ERROR: rune-adwaita $ADW_REV pins a different Rune than $RUNE_REV" >&2; exit 1; }
-for patch in "$RUNA"/.deps/rune-adwaita/patches/rune-*.patch; do
+for patch in "$RUNA"/.deps/rune-adwaita/patches/rune-*.patch \
+             "$RUNA"/.deps/rune-adwaita/patches/optional/rune-wayland-surface-facts.patch \
+             "$RUNA"/patches/rune-*.patch; do
   [ -e "$patch" ] || continue
   git -C "$RUNA/.deps/rune" apply "$patch"
+done
+for patch in "$RUNA"/patches/adwaita-*.patch; do
+  [ -e "$patch" ] || continue
+  git -C "$RUNA/.deps/rune-adwaita" apply "$patch"
 done
 cd "$RUNA"
 cargo fetch --locked
