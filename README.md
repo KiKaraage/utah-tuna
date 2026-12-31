@@ -61,6 +61,19 @@ updatectl list
 sudo updatectl update component:tuna-desktop
 ```
 
+On SELinux hosts, the timer's confined `systemd-pull` (`systemd_importd_t`) may be denied reading the base image's `/usr/lib/systemd/import-pubring.pgp` (`init_exec_t`), even though the manual run works. Point it explicitly at the `/etc` keyring:
+
+```bash
+sudo install -d /etc/systemd/system/systemd-sysupdate-update.service.d
+sudo tee /etc/systemd/system/systemd-sysupdate-update.service.d/10-keyring.conf >/dev/null <<'EOF'
+[Service]
+Environment=SYSTEMD_OPENPGP_KEYRING=/etc/systemd/import-pubring.pgp
+EOF
+sudo systemctl daemon-reload
+sudo systemctl start systemd-sysupdate-update.service
+journalctl -u systemd-sysupdate-update.service -n 30 --no-pager
+```
+
 Rollback: delete the newer `.raw` from `/var/lib/extensions/tuna-desktop.raw.v/` (`InstancesMax=2` keeps the previous DDI) and `systemd-sysext --image-policy=root=signed refresh`.
 
 Uninstall (from a GNOME session):
@@ -96,7 +109,7 @@ Identical to dakota-tuna: Tuna's native Rust equivalents are pre-enabled via pri
 
 ## Build & release
 
-- **CI (`release.yml`):** every 2 hours, tracks `tuna-os/tuna-desktop@main` (and the `runa/` pins inside it), assigns a fresh `vYYYY.MM.DD.N` version, and bumps `TUNA_COMMIT`/`VERSION` only after the build + ABI verification pass, packs & dm-verity-signs the DDI, and publishes the GitHub Release. Manual: `gh workflow run release.yml -R KiKaraage/utah-tuna` (`-f force_release=true` to rebuild unchanged; dispatches build the committed `TUNA_COMMIT` pin). Tag push works too.
+- **CI (`release.yml`):** every 2 hours at :23 UTC (`23 */2 * * *`), tracks `tuna-os/tuna-desktop@main` (and the `runa/` pins inside it), assigns a fresh `vYYYY.MM.DD.N` version, and bumps `TUNA_COMMIT`/`VERSION` only after the build + ABI verification pass, packs & dm-verity-signs the DDI, and publishes the GitHub Release. Manual: `gh workflow run release.yml -R KiKaraage/utah-tuna` (`-f force_release=true` to rebuild unchanged; dispatches build the committed `TUNA_COMMIT` pin). Tag push works too.
 - **Local build (needs podman + disk):** `just vendor && just build-container && just assemble && just package ./keys/tuna-sysext-verity.key ./keys/tuna-sysext-verity.crt && just verify dist/*.raw ./keys/tuna-sysext-verity.crt`. ABI-check the stage against a live Utah before installing: `./scripts/verify-utah-abi.sh build/stage-...`.
 - **Lint only:** `just lint` / `just test-repart` (packaging smoke test; never run a full build on the daily workstation).
 
