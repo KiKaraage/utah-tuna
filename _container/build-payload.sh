@@ -42,7 +42,8 @@ cargo build --frozen --release \
   -p tuna-x11-frames -p tuna-greeter -p tuna-extension-ports -p tuna-extensions-app \
   -p tuna-identityd \
   -p tuna-mcp -p tuna-dictation -p tuna-crash-agent -p tuna-portal-accounts \
-  -p tuna-clouddrive -p tuna-assisted -p tuna-assist-app -p tuna-read-aloud
+  -p tuna-clouddrive -p tuna-assisted -p tuna-assist-app -p tuna-transfer-app \
+  -p tuna-login-passkeys -p tuna-speaker-dsp -p tuna-mic-dsp -p tuna-read-aloud
 
 echo "=== runa @ $RUNE_REV (rune-adwaita $ADW_REV) ==="
 mkdir -p "$RUNA/.deps"
@@ -108,7 +109,7 @@ mkdir -p "$BR_TUNA/usr/bin" "$BR_TUNA/usr/libexec/tuna-extensions" \
   "$BR_TUNA/usr/share/mime/packages" "$BR_TUNA/usr/share/ibus/component" \
   "$BR_TUNA/usr/share/licenses/tuna-desktop" "$BR_TUNA/etc/pam.d"
 
-for bin in tuna-compositor tuna-session tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg tuna-x11-frames tuna-greeter tuna-extensions tuna-identityd tuna-mcp tuna-crash-agent tuna-portal-accounts tuna-clouddrive tuna-assisted tuna-assist-app tuna-read-aloud; do
+for bin in tuna-compositor tuna-session tuna-shell-gtk tuna-ibus-bridge tuna-wallpaper-svg tuna-x11-frames tuna-greeter tuna-extensions tuna-identityd tuna-mcp tuna-crash-agent tuna-portal-accounts tuna-clouddrive tuna-assisted tuna-assist-app tuna-transfer-app tuna-read-aloud; do
   if [ -x "$REL_DIR/$bin" ]; then
     install -Dm0755 "$REL_DIR/$bin" "$BR_TUNA/usr/bin/$bin"
   else
@@ -143,9 +144,13 @@ done
 for svc in org.tunaos.Identity1.service org.tunaos.Assist1.service org.tuna.ReadAloud.service org.tuna.Extensions.service org.tunaos.portal.Accounts.service org.kde.StatusNotifierWatcher.service; do
   [ -f "share/dbus-1/services/$svc" ] && install -Dm0644 "share/dbus-1/services/$svc" "$BR_TUNA/usr/share/dbus-1/services/$svc"
 done
-for app in org.tuna.Extensions.desktop org.tuna.CloudDrive.desktop org.tuna.CloudDrive.Open.desktop org.tunaos.AssistApp.desktop org.tunaos.Settings.desktop; do
+for app in org.tuna.Extensions.desktop org.tuna.CloudDrive.desktop org.tuna.CloudDrive.Open.desktop org.tunaos.AssistApp.desktop org.tunaos.TransferApp.desktop org.tunaos.Settings.desktop; do
   [ -f "share/applications/$app" ] && install -Dm0644 "share/applications/$app" "$BR_TUNA/usr/share/applications/$app"
 done
+if [ -f share/icons/hicolor/scalable/apps/org.tunaos.TransferApp.svg ]; then
+  install -Dm0644 share/icons/hicolor/scalable/apps/org.tunaos.TransferApp.svg \
+    "$BR_TUNA/usr/share/icons/hicolor/scalable/apps/org.tunaos.TransferApp.svg"
+fi
 # Tuna Settings' desktop entry lives in rune-adwaita, not the tuna-desktop
 # tree. Without it Runa has no Settings entry in the app grid and its
 # quick-settings Settings button falls back to (hidden) GNOME Settings.
@@ -170,7 +175,7 @@ for schema in share/glib-2.0/schemas/org.tuna.*.gschema.xml; do
   [ -e "$schema" ] || continue
   install -Dm0644 "$schema" "$BR_TUNA/usr/share/glib-2.0/schemas/$(basename "$schema")"
 done
-install -Dm0644 share/nautilus-python/extensions/tuna-tailscale.py "$BR_TUNA/usr/share/nautilus-python/extensions/tuna-tailscale.py"
+# tuna-tailscale.py moved to Ohio in e51b49b3a; only clouddrive remains.
 install -Dm0644 share/nautilus-python/extensions/tuna-clouddrive.py "$BR_TUNA/usr/share/nautilus-python/extensions/tuna-clouddrive.py"
 install -Dm0644 share/greeter/gnome-login.session.conf "$BR_TUNA/usr/share/tuna-desktop/greeter/gnome-login.session.conf"
 install -Dm0644 share/initial-setup/gnome-initial-setup.conf "$BR_TUNA/usr/share/tuna-desktop/initial-setup/gnome-initial-setup.conf"
@@ -179,6 +184,26 @@ install -Dm0644 share/ibus/component/tuna-dictation.xml "$BR_TUNA/usr/share/ibus
 if [ -x "$REL_DIR/tuna-dictation-engine" ]; then
   install -Dm0755 "$REL_DIR/tuna-dictation-engine" "$BR_TUNA/usr/libexec/tuna-dictation-engine"
 fi
+# Audio DSP LADSPA plugins (PipeWire filter-chain) + login-passkeys helper,
+# mirroring spec %install.
+mkdir -p "$BR_TUNA/usr/libexec/tuna-audio"
+for so in libtuna_speaker_dsp.so libtuna_mic_dsp.so; do
+  if [ -f "$REL_DIR/$so" ]; then
+    install -Dm0755 "$REL_DIR/$so" "$BR_TUNA/usr/libexec/tuna-audio/$so"
+  fi
+done
+if [ -x "$REL_DIR/tuna-login-passkeys" ]; then
+  install -Dm0755 "$REL_DIR/tuna-login-passkeys" "$BR_TUNA/usr/libexec/tuna-login-passkeys"
+fi
+mkdir -p "$BR_TUNA/usr/share/polkit-1/actions" "$BR_TUNA/usr/lib/pam.d" "$BR_TUNA/etc/shadow-maint/userdel-post.d"
+[ -f share/polkit-1/actions/org.tuna.LoginPasskeys.policy ] && \
+  install -Dm0644 share/polkit-1/actions/org.tuna.LoginPasskeys.policy \
+    "$BR_TUNA/usr/share/polkit-1/actions/org.tuna.LoginPasskeys.policy"
+[ -f share/pam.d/gdm-passkey ] && \
+  install -Dm0644 share/pam.d/gdm-passkey "$BR_TUNA/usr/lib/pam.d/gdm-passkey"
+[ -f share/shadow-maint/userdel-post.d/50-tuna-login-passkeys ] && \
+  install -Dm0755 share/shadow-maint/userdel-post.d/50-tuna-login-passkeys \
+    "$BR_TUNA/etc/shadow-maint/userdel-post.d/50-tuna-login-passkeys"
 install -Dm0755 packaging/marlin/tuna-geoclue-agent-policy "$BR_TUNA/usr/libexec/tuna-geoclue-agent-policy"
 [ -d share/tuna-desktop/icons ] && cp -a share/tuna-desktop/icons/. "$BR_TUNA/usr/share/tuna-desktop/icons/"
 for pam in share/pam.d/tuna-lock share/pam.d/tuna-lock-fingerprint share/pam.d/tuna-lock-smartcard; do

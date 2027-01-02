@@ -68,7 +68,7 @@ do
 done
 
 # --- Optional binaries built by newer tuna-desktop commits ---
-for bin in tuna-mcp tuna-crash-agent tuna-read-aloud tuna-assisted tuna-assist-app tuna-clouddrive tuna-portal-accounts tuna-dictation-engine; do
+for bin in tuna-mcp tuna-crash-agent tuna-read-aloud tuna-assisted tuna-assist-app tuna-transfer-app tuna-clouddrive tuna-portal-accounts tuna-dictation-engine; do
   if [ -e "$BUILDROOT/usr/bin/$bin" ]; then
     install -Dm0755 "$BUILDROOT/usr/bin/$bin" "$usr/bin/$bin"
   fi
@@ -77,11 +77,14 @@ done
 # --- Libexec helpers and session wrapper ---
 install -Dm0755 "$REPO_ROOT/files/tuna-sysext-session" "$usr/libexec/tuna-sysext-session"
 install -Dm0755 "$REPO_ROOT/files/tuna-version" "$usr/bin/tuna-version"
-for helper in tuna-geoclue-agent-policy tuna-dictation-engine; do
+for helper in tuna-geoclue-agent-policy tuna-dictation-engine tuna-login-passkeys; do
   if [ -e "$BUILDROOT/usr/libexec/$helper" ]; then
     install -Dm0755 "$BUILDROOT/usr/libexec/$helper" "$usr/libexec/$helper"
   fi
 done
+if [ -d "$BUILDROOT/usr/libexec/tuna-audio" ]; then
+  cp -a "$BUILDROOT/usr/libexec/tuna-audio" "$usr/libexec/"
+fi
 if [ -d "$BUILDROOT/usr/libexec/tuna-extensions" ]; then
   cp -a "$BUILDROOT/usr/libexec/tuna-extensions" "$usr/libexec/"
 fi
@@ -202,7 +205,7 @@ if [ -f "$BUILDROOT/usr/share/gnome-control-center/keybindings/50-tuna-shell.xml
   install -Dm0644 "$BUILDROOT/usr/share/gnome-control-center/keybindings/50-tuna-shell.xml" \
     "$usr/share/gnome-control-center/keybindings/50-tuna-shell.xml"
 fi
-for app in org.tuna.Extensions.desktop org.tunaos.Settings.desktop org.tunaos.AssistApp.desktop org.tuna.CloudDrive.desktop org.tuna.CloudDrive.Open.desktop; do
+for app in org.tuna.Extensions.desktop org.tunaos.Settings.desktop org.tunaos.AssistApp.desktop org.tunaos.TransferApp.desktop org.tuna.CloudDrive.desktop org.tuna.CloudDrive.Open.desktop; do
   if [ -f "$BUILDROOT/usr/share/applications/$app" ]; then
     install -Dm0644 "$BUILDROOT/usr/share/applications/$app" "$usr/share/applications/$app"
   fi
@@ -210,6 +213,18 @@ done
 if [ -f "$BUILDROOT/usr/share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg" ]; then
   install -Dm0644 "$BUILDROOT/usr/share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg" \
     "$usr/share/icons/hicolor/scalable/apps/org.tuna.Extensions.svg"
+fi
+if [ -f "$BUILDROOT/usr/share/icons/hicolor/scalable/apps/org.tunaos.TransferApp.svg" ]; then
+  install -Dm0644 "$BUILDROOT/usr/share/icons/hicolor/scalable/apps/org.tunaos.TransferApp.svg" \
+    "$usr/share/icons/hicolor/scalable/apps/org.tunaos.TransferApp.svg"
+fi
+mkdir -p "$usr/share/polkit-1/actions" "$usr/lib/pam.d"
+if [ -f "$BUILDROOT/usr/share/polkit-1/actions/org.tuna.LoginPasskeys.policy" ]; then
+  install -Dm0644 "$BUILDROOT/usr/share/polkit-1/actions/org.tuna.LoginPasskeys.policy" \
+    "$usr/share/polkit-1/actions/org.tuna.LoginPasskeys.policy"
+fi
+if [ -f "$BUILDROOT/usr/lib/pam.d/gdm-passkey" ]; then
+  install -Dm0644 "$BUILDROOT/usr/lib/pam.d/gdm-passkey" "$usr/lib/pam.d/gdm-passkey"
 fi
 if [ -d "$BUILDROOT/usr/share/nautilus-python/extensions" ]; then
   mkdir -p "$usr/share/nautilus-python/extensions"

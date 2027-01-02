@@ -12,6 +12,10 @@ on:
         description: "Build and release even if TUNA_COMMIT did not change"
         type: boolean
         default: false
+      track_upstream:
+        description: "Track tuna-desktop main (mint a fresh CalVer) instead of rebuilding the committed pin"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -54,10 +58,13 @@ jobs:
             should_release=true
           fi
 
-          # Scheduled builds track upstream main; manual dispatches and tag
-          # pushes build the committed pin so a known-good revision can be
-          # released even when upstream main is broken.
-          if [ "$event" = "schedule" ]; then
+          # Scheduled builds (and manual dispatches with track_upstream=true,
+          # the default) track upstream main; manual dispatches with
+          # track_upstream=false and tag pushes build the committed pin so a
+          # known-good revision can be re-released even when upstream main
+          # is broken. Tag pushes always build the committed pin.
+          track_upstream="${{ inputs.track_upstream }}"
+          if [ "$event" = "schedule" ] || { [ "$event" = "workflow_dispatch" ] && [ "$track_upstream" = "true" ]; }; then
             tuna_commit="$latest"
           fi
 
@@ -65,8 +72,8 @@ jobs:
             version="${GITHUB_REF_NAME}"
           fi
 
-          # Scheduled releases get a fresh CalVer tag: vYYYY.MM.DD.N.
-          if [ "$should_release" = "true" ] && [ "$event" = "schedule" ]; then
+          # Tracking releases get a fresh CalVer tag: vYYYY.MM.DD.N.
+          if [ "$should_release" = "true" ] && { [ "$event" = "schedule" ] || { [ "$event" = "workflow_dispatch" ] && [ "$track_upstream" = "true" ]; }; }; then
             base="v$(date -u +%Y.%m.%d)"
             max=-1
             while IFS= read -r tag; do
@@ -202,7 +209,7 @@ jobs:
           files: release-assets/*
           fail_on_unmatched_files: true
 
-      - name: Commit pin bump (scheduled builds only)
+      - name: Commit pin bump (tracking builds only)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           RELEASE_VERSION: ${{ needs.track.outputs.version }}
