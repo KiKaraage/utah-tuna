@@ -19,6 +19,8 @@ on:
 
 permissions:
   contents: read
+  issues: write
+  actions: read
 
 concurrency:
   group: release
@@ -233,3 +235,109 @@ jobs:
           done
           echo "ERROR: failed to push pin bump after 3 attempts" >&2
           exit 1
+
+  report-failure:
+    name: Report failure as issue
+    needs: [track, build]
+    if: failure() && needs.track.outputs.should_release == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      EVENT_NAME: ${{ github.event_name }}
+      REF_NAME: ${{ github.ref_name }}
+      RELEASE_VERSION: ${{ needs.track.outputs.version }}
+      TUNA_COMMIT: ${{ needs.track.outputs.tuna_commit }}
+    steps:
+      - name: Extract failing step and error fingerprint
+        id: extract
+        run: |
+          set -euo pipefail
+          gh run view "$GITHUB_RUN_ID" --log-failed > failed.log 2>/dev/null || true
+          step="$(grep -E '##\[error\]' failed.log | head -1 | awk -F'\t' '{print $2}' || true)"
+          err="$(grep -E 'ERROR:' failed.log | grep -v 'echo "ERROR:' | head -1 | sed -E 's/^.*ERROR:[[:space:]]*//' || true)"
+          if [ -z "$err" ] || [ "$err" = "Process completed with exit code 1." ]; then
+            err="$(grep -E '##\[error\]' failed.log | head -1 | sed -E 's/^.*##\[error\]//' || true)"
+          fi
+          [ -n "$err" ] || err="exit code 1 (no error line captured; see run log)"
+          [ -n "$step" ] || step="unknown step"
+          err="$(printf '%s' "$step :: $err" | tr '\n\t' '  ' | cut -c1-200)"
+          fingerprint="$(printf '%s' "$err" | sha256sum | cut -c1-12)"
+          token="utah-tuna-release-failure-$fingerprint"
+          {
+            echo "step=$step"
+            echo "error=$err"
+            echo "fingerprint=$fingerprint"
+            echo "token=$token"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release failure"
+            echo "- step: $step"
+            echo "- error: \`$err\`"
+            echo "- fingerprint: \`$fingerprint\`"
+            echo "- run: $RUN_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$token" > fingerprint.txt
+          printf '%s\n' "$step" > step.txt
+          printf '%s\n' "$err" > error.txt
+
+      - name: Create or comment on deduped issue
+        env:
+          STEP: ${{ steps.extract.outputs.step }}
+          ERR: ${{ steps.extract.outputs.error }}
+          TOKEN: ${{ steps.extract.outputs.token }}
+        run: |
+          set -euo pipefail
+          tail_log="$(tail -40 failed.log)"
+          title="$(printf 'Release failing: %s -- %s' "$STEP" "$ERR" | cut -c1-200)"
+          body_file="$(mktemp)"
+          {
+            printf '<!-- %s -->\n\n' "$TOKEN"
+            printf '**Automated failure report** for the Release workflow.\n\n'
+            printf -- '- Run: %s\n' "$RUN_URL"
+            printf -- '- Event: %s on `%s`\n' "$EVENT_NAME" "$REF_NAME"
+            printf -- '- Version: `%s`\n' "$RELEASE_VERSION"
+            printf -- '- tuna-desktop commit: `%s`\n' "$TUNA_COMMIT"
+            printf -- '- Failing step: %s\n' "$STEP"
+            printf -- '- Error: `%s`\n\n' "$ERR"
+            printf '<details><summary>Last lines of the failed-step log</summary>\n\n'
+            printf '```\n%s\n```\n</details>\n\n' "$tail_log"
+            printf '_Repeat failures with this fingerprint comment here. Auto-closes on the next successful Release run._\n'
+          } > "$body_file"
+          existing="$(gh issue list --state open --search "$TOKEN in:body" --json number --jq '.[0].number' 2>/dev/null || true)"
+          if [ -n "$existing" ]; then
+            if grep -qF "$RUN_URL" <<< "$(gh issue view "$existing" --json comments --jq '.comments[].body' 2>/dev/null || true)"; then
+              echo "Run already reported on #$existing; skipping duplicate comment."
+              exit 0
+            fi
+            gh issue comment "$existing" --body-file "$body_file"
+            echo "Commented repeat failure on #$existing"
+          else
+            gh issue create --title "$title" --body-file "$body_file" --label bug
+            echo "Created new failure issue."
+          fi
+
+  close-on-success:
+    name: Close failure issue on success
+    needs: [track, build]
+    if: success() && needs.track.outputs.should_release == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RELEASE_VERSION: ${{ needs.track.outputs.version }}
+    steps:
+      - name: Close open release-failure issues
+        run: |
+          set -euo pipefail
+          found=0
+          while IFS= read -r num; do
+            [ -n "$num" ] || continue
+            found=1
+            gh issue close "$num" \
+              --comment "Fixed by successful Release run $RUN_URL (version \`$RELEASE_VERSION\`). Auto-closed."
+            echo "Closed #$num"
+          done < <(gh issue list --state open --search "utah-tuna-release-failure in:body" --json number --jq '.[].number' 2>/dev/null || true)
+          [ "$found" -eq 1 ] || echo "No open release-failure issue to close."
