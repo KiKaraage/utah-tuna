@@ -74,8 +74,8 @@ for required in \
   '^/usr/share/applications/org\.tunaos\.Settings\.desktop$' \
   '^/usr/share/tuna-desktop/BUILD-INFO$' \
   '^/usr/libexec/tuna-sysext-session$' \
-  '^/usr/libexec/tuna-extensions/tuna-ext-command-menu$' \
-  '^/usr/share/tuna/extensions/org\.tuna\.extensions\.Tailscale\.toml$' \
+  '^/usr/libexec/tuna-extensions/tuna-ext-agent-quota$' \
+  '^/usr/share/tuna/extensions/org\.tuna\.extensions\.AgentQuota\.toml$' \
   '^/usr/lib64/libseat\.so\.1' \
   '^/usr/share/wayland-sessions/tuna\.desktop$' \
   '^/usr/share/wayland-sessions/tuna-gtk\.desktop$' \

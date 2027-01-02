@@ -65,9 +65,9 @@ test-repart:
       'RUNE_ADWAITA_REV=0000000000000000000000000000000000000000' \
       'TUNA_SETTINGS_REV=0000000000000000000000000000000000000000' \
       > "$tmp/stage/usr/share/tuna-desktop/BUILD-INFO"
-    printf '#!/bin/sh\n' > "$tmp/stage/usr/libexec/tuna-extensions/tuna-ext-command-menu"
-    chmod 0755 "$tmp/stage/usr/libexec/tuna-extensions/tuna-ext-command-menu"
-    touch "$tmp/stage/usr/share/tuna/extensions/org.tuna.extensions.Tailscale.toml"
+    printf '#!/bin/sh\n' > "$tmp/stage/usr/libexec/tuna-extensions/tuna-ext-agent-quota"
+    chmod 0755 "$tmp/stage/usr/libexec/tuna-extensions/tuna-ext-agent-quota"
+    touch "$tmp/stage/usr/share/tuna/extensions/org.tuna.extensions.AgentQuota.toml"
     touch "$tmp/stage/usr/lib64/libseat.so.1"
     touch "$tmp/stage/usr/share/applications/org.tunaos.Settings.desktop"
     touch "$tmp/stage/usr/share/wayland-sessions/tuna.desktop"
